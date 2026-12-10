@@ -13,6 +13,7 @@ namespace Ataraxia.Generation
         public List<DungeonRoom> Rooms { get; }
         public List<RectInt> Corridors { get; }
         public DungeonRoom SpawnRoom { get; set; }
+        public DungeonRoom PreBossRoom { get; set; }
         public DungeonRoom BossRoom { get; set; }
 
         public DungeonData(int width, int height, List<BspNode> leaves, List<DungeonRoom> rooms, List<RectInt> corridors)
@@ -349,7 +350,7 @@ namespace Ataraxia.Generation
                 distances.TryGetValue(room.Id, out int dist) &&
                 dist >= 2;
 
-            // 3. Boss: slepá ulička (práve 1 reálny vchod), najďalej od Spawnu
+            // 3. Boss: slepá ulička (práve 1 reálny vchod), najďalej od Spawnu + uloženie PreBossRoom
             var deadEnds = data.Rooms
                 .Where(r => r.Id != spawn.Id && r.RealEntranceCount == 1)
                 .OrderByDescending(r => distances.TryGetValue(r.Id, out int d) ? d : -1)
@@ -364,6 +365,19 @@ namespace Ataraxia.Generation
             {
                 boss.Role = RoomRole.Boss;
                 data.BossRoom = boss;
+
+                if (adjacency.TryGetValue(boss.Id, out var bossNeighbors) && bossNeighbors.Count > 0)
+                {
+                    int preBossId = bossNeighbors
+                        .OrderBy(id => distances.TryGetValue(id, out int d) ? d : int.MaxValue)
+                        .First();
+
+                    DungeonRoom preBoss = data.Rooms.FirstOrDefault(r => r.Id == preBossId);
+                    if (preBoss != null && preBoss.Id != spawn.Id)
+                    {
+                        data.PreBossRoom = preBoss;
+                    }
+                }
             }
 
             // 4. Extraction: ak je mapa príliš malá (menej než 6 miestností), extrakčný bod negenerujeme
@@ -372,7 +386,7 @@ namespace Ataraxia.Generation
                 return;
 
             var validExtractionDeadEnds = deadEnds
-                .Where(r => r != boss && IsFarEnoughFromSpawn(r))
+                .Where(r => r != boss && r != data.PreBossRoom && IsFarEnoughFromSpawn(r))
                 .ToList();
 
             int assignedExtractions = 0;
@@ -387,7 +401,7 @@ namespace Ataraxia.Generation
             if (assignedExtractions == 0)
             {
                 var fallbackRoom = data.Rooms
-                    .Where(r => r != boss && IsFarEnoughFromSpawn(r))
+                    .Where(r => r != boss && r != data.PreBossRoom && IsFarEnoughFromSpawn(r))
                     .OrderByDescending(r => distances[r.Id])
                     .FirstOrDefault();
 
