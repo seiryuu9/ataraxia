@@ -13,7 +13,6 @@ namespace Ataraxia.Generation
         public List<DungeonRoom> Rooms { get; }
         public List<RectInt> Corridors { get; }
         public DungeonRoom SpawnRoom { get; set; }
-        public DungeonRoom PreBossRoom { get; set; }
         public DungeonRoom BossRoom { get; set; }
 
         public DungeonData(int width, int height, List<BspNode> leaves, List<DungeonRoom> rooms, List<RectInt> corridors)
@@ -29,6 +28,8 @@ namespace Ataraxia.Generation
 
     public class DungeonGenerator
     {
+        private const int NorthWallHeight = 3;
+
         public DungeonData Generate(GenerationConfig config)
         {
             config ??= new GenerationConfig();
@@ -155,7 +156,6 @@ namespace Ataraxia.Generation
 
             if (aHorizontal && bHorizontal)
             {
-                // Z-chodba: kolmo von -> zvislý prechod v strede medzery -> kolmo dnu
                 int midX = (p1.x + p2.x) / 2;
                 corridors.Add(MakeHorizontal(p1.x, midX, p1.y, width));
                 corridors.Add(MakeVertical(p1.y, p2.y, midX, width));
@@ -163,7 +163,6 @@ namespace Ataraxia.Generation
             }
             else if (!aHorizontal && !bHorizontal)
             {
-                // Z-chodba pre vertikálne vchody
                 int midY = (p1.y + p2.y) / 2;
                 corridors.Add(MakeVertical(p1.y, midY, p1.x, width));
                 corridors.Add(MakeHorizontal(p1.x, p2.x, midY, width));
@@ -171,13 +170,11 @@ namespace Ataraxia.Generation
             }
             else if (aHorizontal)
             {
-                // L-chodba: vodorovne z A po X-súradnicu B, potom zvisle do B
                 corridors.Add(MakeHorizontal(p1.x, p2.x, p1.y, width));
                 corridors.Add(MakeVertical(p1.y, p2.y, p2.x, width));
             }
             else
             {
-                // L-chodba: zvisle z A po Y-súradnicu B, potom vodorovne do B
                 corridors.Add(MakeVertical(p1.y, p2.y, p1.x, width));
                 corridors.Add(MakeHorizontal(p1.x, p2.x, p2.y, width));
             }
@@ -205,7 +202,7 @@ namespace Ataraxia.Generation
             foreach (var corridor in data.Corridors)
                 CarveFloor(data, corridor);
 
-            // Steny okolo každej podlahovej dlaždice (vrátane rohov cez 8-susednosť)
+            // 1. Základný 1-políčkový obvod stien okolo každej podlahy (miestnosti aj chodby)
             for (int x = 0; x < data.Width; x++)
             {
                 for (int y = 0; y < data.Height; y++)
@@ -215,6 +212,30 @@ namespace Ataraxia.Generation
 
                     if (HasAdjacentFloor(data, x, y))
                         data.Grid[x, y] = TileType.Wall;
+                }
+            }
+
+            // 2. Severné steny pevne vysoké 3 políčka (zapisuje sa len do Empty, chodby ostávajú nedotknuté)
+            for (int x = 0; x < data.Width; x++)
+            {
+                for (int y = 0; y < data.Height; y++)
+                {
+                    if (data.Grid[x, y] != TileType.Floor)
+                        continue;
+
+                    for (int dy = 2; dy <= NorthWallHeight; dy++)
+                    {
+                        for (int dx = -1; dx <= 1; dx++)
+                        {
+                            int nx = x + dx;
+                            int ny = y + dy;
+                            if (nx >= 0 && nx < data.Width && ny >= 0 && ny < data.Height)
+                            {
+                                if (data.Grid[nx, ny] == TileType.Empty)
+                                    data.Grid[nx, ny] = TileType.Wall;
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -256,7 +277,6 @@ namespace Ataraxia.Generation
 
         private static void DetectRealEntrances(DungeonData data)
         {
-            // Spočítame skutočné prerušenia obvodovej steny každej miestnosti
             foreach (var room in data.Rooms)
             {
                 room.RealEntrances.Clear();
@@ -314,7 +334,6 @@ namespace Ataraxia.Generation
 
             Vector2 mapCenter = new Vector2(data.Width / 2f, data.Height / 2f);
 
-            // 1. Spawn: stredová miestnosť s >= 2 reálnymi východmi (ak existuje s >= 3, má prednosť)
             var multiExitRooms = data.Rooms.Where(r => r.RealEntranceCount >= 2).ToList();
             var threePlusRooms = multiExitRooms.Where(r => r.RealEntranceCount >= 3).ToList();
             var spawnCandidates = threePlusRooms.Count > 0 ? threePlusRooms : (multiExitRooms.Count > 0 ? multiExitRooms : data.Rooms);
@@ -325,7 +344,6 @@ namespace Ataraxia.Generation
             spawn.Role = RoomRole.Spawn;
             data.SpawnRoom = spawn;
 
-            // 2. BFS vzdialenosť zo Spawnu po grafe miestností (počet prechodov od štartu)
             var distances = new Dictionary<int, int> { [spawn.Id] = 0 };
             var queue = new Queue<int>();
             queue.Enqueue(spawn.Id);
@@ -343,14 +361,12 @@ namespace Ataraxia.Generation
                 }
             }
 
-            // Pravidlo: miestnosť nesmie priamo susediť so Spawnom (vzdialenosť aspoň 2 miestnosti)
             bool IsFarEnoughFromSpawn(DungeonRoom room) =>
                 room.Id != spawn.Id &&
                 !adjacency[spawn.Id].Contains(room.Id) &&
                 distances.TryGetValue(room.Id, out int dist) &&
                 dist >= 2;
 
-            // 3. Boss: slepá ulička (práve 1 reálny vchod), najďalej od Spawnu + uloženie PreBossRoom
             var deadEnds = data.Rooms
                 .Where(r => r.Id != spawn.Id && r.RealEntranceCount == 1)
                 .OrderByDescending(r => distances.TryGetValue(r.Id, out int d) ? d : -1)
@@ -365,28 +381,14 @@ namespace Ataraxia.Generation
             {
                 boss.Role = RoomRole.Boss;
                 data.BossRoom = boss;
-
-                if (adjacency.TryGetValue(boss.Id, out var bossNeighbors) && bossNeighbors.Count > 0)
-                {
-                    int preBossId = bossNeighbors
-                        .OrderBy(id => distances.TryGetValue(id, out int d) ? d : int.MaxValue)
-                        .First();
-
-                    DungeonRoom preBoss = data.Rooms.FirstOrDefault(r => r.Id == preBossId);
-                    if (preBoss != null && preBoss.Id != spawn.Id)
-                    {
-                        data.PreBossRoom = preBoss;
-                    }
-                }
             }
 
-            // 4. Extraction: ak je mapa príliš malá (menej než 6 miestností), extrakčný bod negenerujeme
             const int minRoomsForExtraction = 6;
             if (data.Rooms.Count < minRoomsForExtraction)
                 return;
 
             var validExtractionDeadEnds = deadEnds
-                .Where(r => r != boss && r != data.PreBossRoom && IsFarEnoughFromSpawn(r))
+                .Where(r => r != boss && IsFarEnoughFromSpawn(r))
                 .ToList();
 
             int assignedExtractions = 0;
@@ -396,12 +398,10 @@ namespace Ataraxia.Generation
                 assignedExtractions++;
             }
 
-            // Záložný plán: ak na väčšom seede neostala žiadna slepá ulička s odstupom >= 2,
-            // pridelíme najvzdialenejšiu bežnú miestnosť (stále mimo okolia Spawnu), aby sa dalo vždy uniknúť
             if (assignedExtractions == 0)
             {
                 var fallbackRoom = data.Rooms
-                    .Where(r => r != boss && r != data.PreBossRoom && IsFarEnoughFromSpawn(r))
+                    .Where(r => r != boss && IsFarEnoughFromSpawn(r))
                     .OrderByDescending(r => distances[r.Id])
                     .FirstOrDefault();
 
