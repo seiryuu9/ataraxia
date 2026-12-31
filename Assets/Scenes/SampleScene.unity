@@ -276,14 +276,18 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Ataraxia.Generation.DungeonBlueprintView
   tilemapRenderer: {fileID: 292605410}
   startInBlueprintMode: 1
-  randomSeedKey: 114
-  deployKey: 32
-  bspPartitionColor: {r: 1, g: 1, b: 1, a: 0.25}
-  corridorColor: {r: 0.2, g: 0.85, b: 0.9, a: 0.25}
-  normalRoomColor: {r: 0.3, g: 0.45, b: 0.65, a: 0.35}
-  spawnRoomColor: {r: 0, g: 0.2591276, b: 0.75, a: 0.45}
-  bossRoomColor: {r: 1, g: 0.12, b: 0.55, a: 0.5}
-  extractionRoomColor: {r: 0.2, g: 1, b: 0.5, a: 0.45}
+  randomSeedKey: 32
+  deployKey: 1
+  overrideCameraBackground: 1
+  blueprintBackgroundColor: {r: 1, g: 1, b: 1, a: 1}
+  bspPartitionColor: {r: 0.784, g: 0.784, b: 0.808, a: 1}
+  corridorColor: {r: 0.4, g: 0.4, b: 0.447, a: 1}
+  normalRoomColor: {r: 0.294, g: 0.294, b: 0.333, a: 1}
+  spawnRoomColor: {r: 0.949, g: 0.776, b: 0.839, a: 1}
+  extractionRoomColor: {r: 0.831, g: 0.416, b: 0.573, a: 1}
+  bossRoomColor: {r: 0.557, g: 0.122, b: 0.31, a: 1}
+  bspLineWidth: 0.22
+  roomBorderWidth: 0.16
 --- !u!1 &519420028
 GameObject:
   m_ObjectHideFlags: 0

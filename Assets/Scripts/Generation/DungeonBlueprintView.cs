@@ -1,5 +1,4 @@
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 namespace Ataraxia.Generation
 {
@@ -8,25 +7,25 @@ namespace Ataraxia.Generation
         [Header("Prepojenie na Tilemap Renderer")]
         [SerializeField] private DungeonTilemapRenderer tilemapRenderer;
 
-        [Header("Ovládanie náhľadu")]
-        [SerializeField] private bool startInBlueprintMode = true;
-        [SerializeField] private Key randomSeedKey = Key.R;
-        [SerializeField] private Key deployKey = Key.Space;
-
         [Header("Farby BSP schémy")]
-        [SerializeField] private Color bspPartitionColor = new(1f, 1f, 1f, 0.25f);
-        [SerializeField] private Color corridorColor = new(0.2f, 0.85f, 0.9f, 0.35f);
-        [SerializeField] private Color normalRoomColor = new(0.3f, 0.45f, 0.65f, 0.35f);
-        [SerializeField] private Color spawnRoomColor = new(0f, 0.95f, 1f, 0.45f);
-        [SerializeField] private Color bossRoomColor = new(1f, 0.12f, 0.55f, 0.5f);
-        [SerializeField] private Color extractionRoomColor = new(0.2f, 1f, 0.5f, 0.45f);
+        [SerializeField] private bool overrideCameraBackground = true;
+        [SerializeField] private Color blueprintBackgroundColor = Color.white;
+        [SerializeField] private Color bspPartitionColor = new(0.541f, 0.541f, 0.588f, 1f); // #8A8A96
+        [SerializeField] private Color corridorColor = new(0.400f, 0.400f, 0.449f, 1f);     // #666672
+        [SerializeField] private Color normalRoomColor = new(0.294f, 0.294f, 0.333f, 1f);   // #4B4B55
+        [SerializeField] private Color spawnRoomColor = new(0.949f, 0.776f, 0.839f, 1f);    // #F2C6D6
+        [SerializeField] private Color extractionRoomColor = new(0.831f, 0.416f, 0.573f, 1f); // #D46A92
+        [SerializeField] private Color bossRoomColor = new(0.4f, 0.122f, 0.310f, 1f);       // #8E1F4F
+
+        [Header("Hrúbka čiar")]
+        [SerializeField] private float bspLineWidth = 0.22f;
+        [SerializeField] private float roomBorderWidth = 0.16f;
 
         private GameObject _blueprintRoot;
         private Sprite _whitePixelSprite;
-        private Material _lineMaterial;
-        private bool _isBlueprintActive;
-
-        public bool IsBlueprintActive => _isBlueprintActive;
+        private bool _isVisible;
+        private Color _originalBackgroundColor;
+        private bool _hasSavedBackgroundColor;
 
         private void Awake()
         {
@@ -46,79 +45,67 @@ namespace Ataraxia.Generation
                 tilemapRenderer.OnLayoutGenerated -= HandleLayoutGenerated;
         }
 
-        private void Start()
+        public void SetVisible(bool visible)
         {
-            if (tilemapRenderer == null) return;
+            _isVisible = visible;
 
-            if (startInBlueprintMode)
+            if (visible)
             {
-                _isBlueprintActive = true;
-                tilemapRenderer.GenerateLayoutOnly();
+                ApplyBlueprintBackground();
             }
             else
             {
-                EnterDungeon();
-            }
-        }
-
-        private void Update()
-        {
-            if (!_isBlueprintActive) return;
-
-            var keyboard = Keyboard.current;
-            if (keyboard == null) return;
-
-            bool randomPressed = randomSeedKey != Key.None && keyboard[randomSeedKey].wasPressedThisFrame;
-            bool deployPressed = (deployKey != Key.None && keyboard[deployKey].wasPressedThisFrame)
-                              || keyboard[Key.Enter].wasPressedThisFrame;
-
-            if (randomPressed)
-            {
-                tilemapRenderer.Config.seed = UnityEngine.Random.Range(1, 999999);
-                tilemapRenderer.GenerateLayoutOnly();
-            }
-            else if (deployPressed)
-            {
-                EnterDungeon();
+                RestoreCameraBackground();
+                ClearVisuals();
             }
         }
 
         private void HandleLayoutGenerated(DungeonData data)
         {
-            if (!_isBlueprintActive && Application.isPlaying) return;
+            if (!_isVisible && Application.isPlaying) return;
             BuildBlueprintVisuals(data);
         }
 
-        public void ShowBlueprint()
+        private void ClearVisuals()
         {
-            _isBlueprintActive = true;
-            if (tilemapRenderer != null)
-                tilemapRenderer.GenerateLayoutOnly();
+            if (_blueprintRoot == null) return;
+
+            if (Application.isPlaying) Destroy(_blueprintRoot);
+            else DestroyImmediate(_blueprintRoot);
         }
 
-        public void EnterDungeon()
+        private void ApplyBlueprintBackground()
         {
-            _isBlueprintActive = false;
+            if (!overrideCameraBackground) return;
 
-            if (_blueprintRoot != null)
+            var cam = Camera.main;
+            if (cam == null) return;
+
+            if (!_hasSavedBackgroundColor)
             {
-                if (Application.isPlaying) Destroy(_blueprintRoot);
-                else DestroyImmediate(_blueprintRoot);
+                _originalBackgroundColor = cam.backgroundColor;
+                _hasSavedBackgroundColor = true;
             }
 
-            if (tilemapRenderer != null)
-                tilemapRenderer.RenderCurrentDungeon();
+            cam.backgroundColor = blueprintBackgroundColor;
+        }
+
+        private void RestoreCameraBackground()
+        {
+            if (!_hasSavedBackgroundColor) return;
+
+            var cam = Camera.main;
+            if (cam != null)
+                cam.backgroundColor = _originalBackgroundColor;
+
+            _hasSavedBackgroundColor = false;
         }
 
         private void BuildBlueprintVisuals(DungeonData data)
         {
             if (data == null) return;
 
-            if (_blueprintRoot != null)
-            {
-                if (Application.isPlaying) Destroy(_blueprintRoot);
-                else DestroyImmediate(_blueprintRoot);
-            }
+            ClearVisuals();
 
             _blueprintRoot = new GameObject("InGame_BSP_Blueprint");
             _blueprintRoot.transform.SetParent(transform, false);
@@ -127,7 +114,7 @@ namespace Ataraxia.Generation
 
             foreach (var leaf in data.Leaves)
             {
-                CreateOutline($"Leaf_{leaf.Area.x}_{leaf.Area.y}", leaf.Area, bspPartitionColor, 0.06f, 0);
+                CreateOutline($"Leaf_{leaf.Area.x}_{leaf.Area.y}", leaf.Area, bspPartitionColor, bspLineWidth, 0);
             }
 
             foreach (var corridor in data.Corridors)
@@ -145,9 +132,9 @@ namespace Ataraxia.Generation
                     _ => normalRoomColor
                 };
 
-                Color border = new Color(fill.r, fill.g, fill.b, 0.95f);
+                Color border = Color.Lerp(fill, Color.black, 0.25f);
                 CreateFilledRect($"Room_{room.Id}_{room.Role}", room.Bounds, fill, 2);
-                CreateOutline($"RoomBorder_{room.Id}", room.Bounds, border, 0.12f, 3);
+                CreateOutline($"RoomBorder_{room.Id}", room.Bounds, border, roomBorderWidth, 3);
             }
         }
 
@@ -166,27 +153,29 @@ namespace Ataraxia.Generation
 
         private void CreateOutline(string objName, RectInt rect, Color color, float lineWidth, int sortingOrder)
         {
+            var root = new GameObject(objName);
+            root.transform.SetParent(_blueprintRoot.transform, false);
+
+            float cx = rect.center.x;
+            float cy = rect.center.y;
+
+            CreateLineSegment(root.transform, "Bottom", new Vector3(cx, rect.yMin, 0f), new Vector3(rect.width + lineWidth, lineWidth, 1f), color, sortingOrder);
+            CreateLineSegment(root.transform, "Top",    new Vector3(cx, rect.yMax, 0f), new Vector3(rect.width + lineWidth, lineWidth, 1f), color, sortingOrder);
+            CreateLineSegment(root.transform, "Left",   new Vector3(rect.xMin, cy, 0f), new Vector3(lineWidth, rect.height + lineWidth, 1f), color, sortingOrder);
+            CreateLineSegment(root.transform, "Right",  new Vector3(rect.xMax, cy, 0f), new Vector3(lineWidth, rect.height + lineWidth, 1f), color, sortingOrder);
+        }
+
+        private void CreateLineSegment(Transform parent, string objName, Vector3 pos, Vector3 scale, Color color, int sortingOrder)
+        {
             var go = new GameObject(objName);
-            go.transform.SetParent(_blueprintRoot.transform, false);
+            go.transform.SetParent(parent, false);
+            go.transform.position = pos;
+            go.transform.localScale = scale;
 
-            var lr = go.AddComponent<LineRenderer>();
-            lr.useWorldSpace = false;
-            lr.loop = true;
-            lr.positionCount = 4;
-            lr.startWidth = lineWidth;
-            lr.endWidth = lineWidth;
-            lr.material = _lineMaterial;
-            lr.startColor = color;
-            lr.endColor = color;
-            lr.sortingOrder = sortingOrder;
-
-            lr.SetPositions(new[]
-            {
-                new Vector3(rect.xMin, rect.yMin, 0f),
-                new Vector3(rect.xMax, rect.yMin, 0f),
-                new Vector3(rect.xMax, rect.yMax, 0f),
-                new Vector3(rect.xMin, rect.yMax, 0f)
-            });
+            var sr = go.AddComponent<SpriteRenderer>();
+            sr.sprite = _whitePixelSprite;
+            sr.color = color;
+            sr.sortingOrder = sortingOrder;
         }
 
         private void EnsureRuntimeResources()
@@ -197,11 +186,6 @@ namespace Ataraxia.Generation
                 tex.SetPixel(0, 0, Color.white);
                 tex.Apply();
                 _whitePixelSprite = Sprite.Create(tex, new Rect(0, 0, 1, 1), new Vector2(0.5f, 0.5f), 1f);
-            }
-
-            if (_lineMaterial == null)
-            {
-                _lineMaterial = new Material(Shader.Find("Sprites/Default"));
             }
         }
 
